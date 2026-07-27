@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Empresas | ZeptoMail Intelligence{% endblock %}
+{% block content %}
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4"><div><h1 class="h3 page-title mb-1">Empresas analisadas</h1><p class="text-muted-app mb-0">Resultados cadastrais, e-mails e inteligência transacional.</p></div><a class="btn btn-primary" href="{{ url_for('web.collect') }}">Nova busca</a></div>
+
+<form class="card card-body mb-4"><div class="row g-3">
+  <div class="col-lg-4"><label class="form-label">Empresa, CNPJ ou domínio</label><input class="form-control" name="q" value="{{ term }}"></div>
+  <div class="col-lg-2"><label class="form-label">Setor</label><select class="form-select" name="sector"><option value="">Todos</option>{% for item in sectors %}<option value="{{ item }}" {% if item==selected_sector %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></div>
+  <div class="col-lg-3"><label class="form-label">Fornecedor</label><select class="form-select" name="provider"><option value="">Todos</option>{% for item in providers %}<option value="{{ item }}" {% if item==selected_provider %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></div>
+  <div class="col-lg-2 d-flex align-items-end"><div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="with_email" value="1" id="with-email" {% if with_email %}checked{% endif %}><label class="form-check-label" for="with-email">Somente com e-mail</label></div></div>
+  <div class="col-lg-1 d-flex align-items-end"><button class="btn btn-primary w-100">Filtrar</button></div>
+</div></form>
+
+<div class="row g-3">
+{% for company in companies %}
+<div class="col-12"><div class="card"><div class="card-body">
+  <div class="d-flex flex-column flex-lg-row justify-content-between gap-3">
+    <div class="flex-grow-1"><div class="d-flex flex-wrap align-items-center gap-2"><h2 class="h5 mb-0">{{ company.display_name }}</h2><span class="badge text-bg-light border">{{ company.macro_sector or 'NÃO CLASSIFICADO' }}</span>{% if company.profile and company.profile.rfb_match_status=='CONFIRMADO' %}<span class="badge text-bg-success">Receita confirmada</span>{% endif %}</div>
+    <div class="small text-muted-app mt-2">{{ company.cnpj or 'CNPJ não informado' }} · {{ company.domain or 'domínio não identificado' }} · {{ company.uf or 'UF —' }}</div>
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <span class="badge text-bg-primary">{{ company.active_emails|length }} e-mail(is)</span>
+      <span class="badge text-bg-{{ 'success' if company.profile and company.profile.primary_email_provider else 'secondary' }}">{{ company.profile.primary_email_provider if company.profile and company.profile.primary_email_provider else 'Fornecedor não identificado' }}</span>
+      <span class="badge text-bg-light border">{{ company.profile.transactional_maturity_level if company.profile and company.profile.transactional_maturity_level else 'Maturidade não calculada' }}</span>
+      <span class="badge text-bg-light border">{{ company.profile.formatted_volume if company.profile else 'Volume não estimado' }}</span>
+    </div></div>
+    <div class="d-flex align-items-center"><a class="btn btn-outline-primary" href="{{ url_for('web.company_detail',company_id=company.id) }}">Abrir ficha</a></div>
+  </div>
+</div></div></div>
+{% else %}<div class="col-12"><div class="empty-state"><h2 class="h5">Nenhuma empresa encontrada</h2><p class="text-muted-app mb-3">Ajuste os filtros ou inicie uma nova busca.</p><a class="btn btn-primary" href="{{ url_for('web.collect') }}">Nova busca</a></div></div>{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Receita Federal | ZeptoMail Intelligence{% endblock %}
+{% block content %}
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
+  <div><h1 class="h3 page-title mb-1">Central da Receita Federal</h1><p class="text-muted-app mb-0">Sincronização automatizada dos Dados Abertos do CNPJ e enriquecimento das fichas.</p></div>
+  <a class="btn btn-outline-primary" href="{{ url_for('web.companies') }}">Abrir empresas</a>
+</div>
+
+<div class="alert alert-info">
+  A aplicação usa os arquivos oficiais mensais do CNPJ. Ela não tenta automatizar a página de consulta individual protegida por captcha.
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-4"><div class="card metric h-100"><div class="card-body"><small class="text-muted-app">Empresas no índice oficial</small><div class="display-6 fw-semibold">{{ index_count }}</div></div></div></div>
+  <div class="col-md-4"><div class="card metric metric-success h-100"><div class="card-body"><small class="text-muted-app">Fichas confirmadas</small><div class="display-6 fw-semibold">{{ company_confirmed }}</div></div></div></div>
+  <div class="col-md-4"><div class="card metric metric-warning h-100"><div class="card-body"><small class="text-muted-app">Última referência</small><div class="h3 mt-2 mb-0">{{ last_sync.reference if last_sync else 'Nenhuma' }}</div></div></div></div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-7"><div class="card"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Iniciar sincronização</h2></div><div class="card-body">
+    <form method="post">
+      <div class="row g-3">
+        <div class="col-md-3"><label class="form-label">Referência</label><input class="form-control" name="reference" placeholder="Mais recente"></div>
+        <div class="col-md-3"><label class="form-label">Limite</label><input class="form-control" type="number" name="limit" value="1000" min="1" max="50000"></div>
+        <div class="col-md-2"><label class="form-label">UF</label><input class="form-control text-uppercase" name="uf" maxlength="2" placeholder="GO"></div>
+        <div class="col-md-4"><label class="form-label">Prefixos CNAE</label><input class="form-control" name="cnae_prefixes" placeholder="62,63,47,64"></div>
+      </div>
+      <div class="form-check mt-3"><input class="form-check-input" type="checkbox" name="include_simples" id="include-simples"><label class="form-check-label" for="include-simples">Consultar também Simples Nacional e MEI</label></div>
+      <button class="btn btn-primary mt-4">Baixar, indexar e enriquecer</button>
+    </form>
+    <hr>
+    <div class="small text-muted-app">O primeiro processamento pode baixar vários arquivos grandes. Os downloads ficam preservados no volume Docker e são reutilizados nas próximas execuções.</div>
+  </div></div></div>
+
+  <div class="col-xl-5">
+    <div class="card mb-4"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Última sincronização</h2></div><div class="card-body">
+      {% if last_sync %}
+        <dl class="row mb-0"><dt class="col-5">Status</dt><dd class="col-7">{{ last_sync.status }}</dd><dt class="col-5">Referência</dt><dd class="col-7">{{ last_sync.reference }}</dd><dt class="col-5">Indexadas</dt><dd class="col-7">{{ last_sync.indexed_count }}</dd><dt class="col-5">Início</dt><dd class="col-7">{{ last_sync.started_at.strftime('%d/%m/%Y %H:%M') }}</dd></dl>
+      {% else %}<div class="text-muted-app">Nenhuma sincronização executada.</div>{% endif %}
+    </div></div>
+    <div class="card"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Registros por referência</h2></div><div class="card-body">
+      {% for reference,count in by_reference %}<div class="d-flex justify-content-between border-bottom py-2"><span>{{ reference }}</span><strong>{{ count }}</strong></div>{% else %}<span class="text-muted-app">Sem dados.</span>{% endfor %}
+    </div></div>
+  </div>
+</div>
+{% endblock %}

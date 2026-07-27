@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Execução {{ job.id[:8] }} | ZeptoMail Intelligence{% endblock %}
+{% block content %}
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
+  <div><div class="small text-muted-app">Execução {{ job.id[:8] }}</div><h1 class="h3 page-title mb-0">{{ {'WEBSITE_INTELLIGENCE':'Análise completa da empresa','RFB_OPEN_DATA':'Sincronização da Receita Federal','RFB_LOCAL_ENRICHMENT':'Enriquecimento cadastral'}.get(job.job_type,job.job_type) }}</h1></div>
+  <div class="d-flex flex-wrap gap-2"><a class="btn btn-light border" href="{{ url_for('web.collect') }}">Nova busca</a><a class="btn btn-light border" href="{{ url_for('web.jobs') }}">Execuções</a><a class="btn btn-outline-secondary" href="{{ url_for('web.dashboard') }}">Dashboard</a></div>
+</div>
+
+{% if job.status in ['QUEUED','RUNNING'] %}
+<div class="card"><div class="card-body py-5 text-center">
+  <div class="spinner-border text-primary mb-3"></div><h2 class="h5">Processamento em andamento</h2><p class="text-muted-app">{{ job.progress_message or 'Preparando...' }}</p>
+  <div class="progress mx-auto" style="max-width:560px;height:8px"><div class="progress-bar progress-bar-striped progress-bar-animated" style="width:100%"></div></div>
+  <div class="small text-muted-app mt-3">Você pode sair desta tela. A execução continuará em segundo plano.</div>
+</div></div>
+{% elif job.status == 'SUCCESS' %}
+<div class="alert alert-success d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+  <div><strong>Execução concluída.</strong><div>{{ job.progress_message }}</div></div>
+  {% if company %}<a class="btn btn-success" href="{{ url_for('web.company_detail',company_id=company.id) }}">Abrir ficha completa</a>{% elif job.job_type=='RFB_OPEN_DATA' %}<a class="btn btn-success" href="{{ url_for('web.companies') }}">Abrir empresas enriquecidas</a>{% endif %}
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-3"><div class="card h-100"><div class="card-body"><small class="text-muted-app">Status</small><div class="h4 text-success mb-0">Concluída</div></div></div></div>
+  <div class="col-md-3"><div class="card h-100"><div class="card-body"><small class="text-muted-app">{{ 'Páginas' if job.job_type=='WEBSITE_INTELLIGENCE' else 'Registros examinados' }}</small><div class="h4 mb-0">{{ job.total_examined }}</div></div></div></div>
+  <div class="col-md-3"><div class="card h-100"><div class="card-body"><small class="text-muted-app">Empresas afetadas</small><div class="h4 mb-0">{{ job.companies_created+job.companies_updated }}</div></div></div></div>
+  <div class="col-md-3"><div class="card h-100"><div class="card-body"><small class="text-muted-app">Novos e-mails</small><div class="h4 mb-0">{{ job.emails_found }}</div></div></div></div>
+</div>
+
+{% if company %}
+<div class="card mb-4"><div class="card-header bg-white py-3 d-flex justify-content-between"><div><h2 class="h5 mb-1">{{ company.display_name }}</h2><div class="small text-muted-app">{{ company.domain or 'Domínio não identificado' }}</div></div><span class="badge text-bg-light border">{{ company.active_emails|length }} e-mail(is)</span></div>
+<div class="card-body">
+  <div class="row g-3">
+    <div class="col-md-3"><small class="text-muted-app">Fornecedor provável</small><div class="fw-semibold">{{ company.profile.primary_email_provider or 'Não identificado' }}</div></div>
+    <div class="col-md-3"><small class="text-muted-app">Maturidade transacional</small><div class="fw-semibold">{{ company.profile.transactional_maturity_level or 'Não calculada' }}</div></div>
+    <div class="col-md-3"><small class="text-muted-app">Funcionalidades</small><div class="fw-semibold">{{ company.transactional_features|length }}</div></div>
+    <div class="col-md-3"><small class="text-muted-app">Volume estimado</small><div class="fw-semibold">{{ company.profile.formatted_volume }}</div></div>
+  </div>
+</div></div>
+{% endif %}
+
+<div class="d-flex flex-wrap gap-2">
+  {% if company %}<a class="btn btn-primary" href="{{ url_for('web.company_detail',company_id=company.id) }}">Abrir dados e evidências</a>{% endif %}
+  <a class="btn btn-outline-primary" href="{{ url_for('web.companies',with_email=1) }}">Empresas com e-mail</a>
+  <a class="btn btn-light border" href="{{ retry_url }}">Repetir ou ampliar busca</a>
+  <a class="btn btn-light border" href="{{ url_for('web.collect') }}">Fazer outra busca</a>
+</div>
+{% else %}
+<div class="alert alert-danger"><strong>Falha na execução.</strong><div>{{ job.progress_message }}</div>{% if job.errors %}<pre class="mt-3 mb-0">{{ job.errors|tojson(indent=2) }}</pre>{% endif %}</div>
+<div class="d-flex gap-2"><a class="btn btn-primary" href="{{ retry_url }}">Revisar dados e tentar novamente</a><a class="btn btn-light border" href="{{ url_for('web.jobs') }}">Voltar</a></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if job.status in ['QUEUED','RUNNING'] %}<script>setTimeout(()=>location.reload(),3000)</script>{% endif %}{% endblock %}

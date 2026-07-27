@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Nova busca | ZeptoMail Intelligence{% endblock %}
+{% block content %}
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
+  <div><h1 class="h3 page-title mb-1">Nova busca</h1><p class="text-muted-app mb-0">Site, documentação pública, DNS, e-mails e enriquecimento cadastral em um único fluxo.</p></div>
+  <a class="btn btn-outline-primary" href="{{ url_for('web.companies',with_email=1) }}">Abrir empresas com e-mail</a>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-7">
+    <div class="card h-100">
+      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <div><h2 class="h5 mb-1">Analisar uma empresa</h2><div class="small text-muted-app">A Brave descobre o site quando ele não é informado.</div></div>
+        <span class="badge text-bg-{{ 'success' if brave_configured else 'warning' }}">{{ 'Brave configurada' if brave_configured else 'Brave não configurada' }}</span>
+      </div>
+      <div class="card-body">
+        <div class="row g-3 mb-4">
+          <div class="col-md-3"><div class="border rounded p-3 h-100"><strong>1. Identificar</strong><div class="small text-muted-app mt-1">Nome, CNPJ ou site.</div></div></div>
+          <div class="col-md-3"><div class="border rounded p-3 h-100"><strong>2. Examinar</strong><div class="small text-muted-app mt-1">Site e documentação.</div></div></div>
+          <div class="col-md-3"><div class="border rounded p-3 h-100"><strong>3. Verificar</strong><div class="small text-muted-app mt-1">MX, SPF, DKIM e DMARC.</div></div></div>
+          <div class="col-md-3"><div class="border rounded p-3 h-100"><strong>4. Classificar</strong><div class="small text-muted-app mt-1">Fornecedor, maturidade e volume.</div></div></div>
+        </div>
+
+        <form method="post" id="website-search-form">
+          <input type="hidden" name="action" value="website">
+          <div class="mb-3"><label class="form-label fw-semibold">Empresa</label><input class="form-control" name="company_name" value="{{ prefill.company_name }}" placeholder="Ex.: DK Softwares"></div>
+          <div class="row g-3">
+            <div class="col-md-5"><label class="form-label fw-semibold">CNPJ <span class="fw-normal text-muted">(recomendado)</span></label><input class="form-control" name="cnpj" value="{{ prefill.cnpj }}" placeholder="Numérico ou alfanumérico"></div>
+            <div class="col-md-7"><label class="form-label fw-semibold">Site ou domínio <span class="fw-normal text-muted">(opcional)</span></label><input class="form-control" name="website" value="{{ prefill.website }}" placeholder="https://empresa.com.br"></div>
+          </div>
+          <div class="mt-3"><label class="form-label fw-semibold">Profundidade</label><select class="form-select" name="max_pages">
+            <option value="8" {% if prefill.max_pages=='8' %}selected{% endif %}>Rápida — até 8 páginas</option>
+            <option value="15" {% if prefill.max_pages=='15' %}selected{% endif %}>Completa — até 15 páginas</option>
+            <option value="25" {% if prefill.max_pages=='25' %}selected{% endif %}>Profunda — até 25 páginas e documentação</option>
+          </select></div>
+          <div class="border rounded p-3 mt-3 bg-light">
+            <div class="form-check"><input class="form-check-input" type="checkbox" name="analyze_dns" id="dns" checked><label class="form-check-label" for="dns"><strong>Analisar DNS e fornecedores</strong><div class="small text-muted-app">MX, SPF, DMARC, seletores DKIM e subdomínios de envio.</div></label></div>
+            <div class="form-check mt-3"><input class="form-check-input" type="checkbox" name="enrich_rfb" id="rfb" checked><label class="form-check-label" for="rfb"><strong>Enriquecer pela Receita Federal</strong><div class="small text-muted-app">Usa o índice oficial já sincronizado. Índice atual: {{ rfb_index_count }} empresas.</div></label></div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 mt-4">
+            <button class="btn btn-primary" type="submit" id="search-submit"><span class="spinner-border spinner-border-sm d-none me-2" id="search-spinner"></span><span id="search-label">Iniciar análise completa</span></button>
+            <a class="btn btn-light border" href="{{ url_for('web.companies') }}">Ver resultados existentes</a>
+          </div>
+          <div class="small text-muted-app mt-3 d-none" id="search-feedback">Criando a execução e abrindo a tela de acompanhamento.</div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-5">
+    <div class="card mb-4">
+      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center"><h2 class="h5 mb-0">Dados oficiais do CNPJ</h2><a class="small" href="{{ url_for('web.receita') }}">Abrir central</a></div>
+      <div class="card-body">
+        <p class="small text-muted-app">O sistema baixa diretamente os arquivos públicos da Receita Federal, sem importação manual e sem raspar a consulta protegida por captcha.</p>
+        <form method="post">
+          <input type="hidden" name="action" value="rfb">
+          <div class="row g-3">
+            <div class="col-6"><label class="form-label">Referência</label><input class="form-control" name="reference" placeholder="Mais recente"></div>
+            <div class="col-6"><label class="form-label">Limite</label><input class="form-control" type="number" name="limit" value="100" min="1" max="50000"></div>
+            <div class="col-4"><label class="form-label">UF</label><input class="form-control text-uppercase" name="uf" maxlength="2" placeholder="GO"></div>
+            <div class="col-8"><label class="form-label">Prefixos CNAE</label><input class="form-control" name="cnae_prefixes" placeholder="62, 63, 47"></div>
+          </div>
+          <div class="form-check mt-3"><input class="form-check-input" type="checkbox" name="include_simples" id="simples"><label class="form-check-label" for="simples">Também consultar Simples Nacional e MEI <span class="text-muted">(mais demorado)</span></label></div>
+          <button class="btn btn-dark mt-3" type="submit">Sincronizar e enriquecer</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center"><h2 class="h5 mb-0">Empresas recentes</h2><a class="small" href="{{ url_for('web.companies') }}">Ver todas</a></div>
+      <div class="list-group list-group-flush">
+        {% for company in recent_companies %}
+          <a class="list-group-item list-group-item-action py-3" href="{{ url_for('web.company_detail',company_id=company.id) }}">
+            <div class="d-flex justify-content-between gap-3"><div class="text-truncate"><strong>{{ company.display_name }}</strong><div class="small text-muted-app text-truncate">{{ company.domain or 'Domínio não informado' }}</div></div><span class="badge text-bg-light border align-self-start">{{ company.active_emails|length }} e-mail(is)</span></div>
+          </a>
+        {% else %}<div class="p-4 text-muted-app">Nenhuma empresa pesquisada.</div>{% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="alert alert-warning mt-4 mb-0">A análise é passiva e usa somente fontes públicas. O sistema não cria contas, não solicita recuperação de senha, não envia mensagens de teste e não contorna captcha ou autenticação.</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const form=document.getElementById('website-search-form');
+form?.addEventListener('submit',()=>{const b=document.getElementById('search-submit');b.disabled=true;document.getElementById('search-spinner').classList.remove('d-none');document.getElementById('search-label').textContent='Iniciando...';document.getElementById('search-feedback').classList.remove('d-none');});
+</script>
+{% endblock %}

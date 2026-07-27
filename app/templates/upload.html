@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Importar | ZeptoMail{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-xl-7">
+    <div class="card">
+      <div class="card-header fw-semibold">Importar empresas</div>
+      <div class="card-body">
+        <form method="post" enctype="multipart/form-data">
+          <div class="mb-3">
+            <label class="form-label">Fonte principal</label>
+            <select class="form-select" name="source_name">
+              <option>RECEITA_FEDERAL</option>
+              <option>SITE_CORPORATIVO</option>
+              <option>COMPRAS_GOV</option>
+              <option>PNCP</option>
+              <option>RECLAME_AQUI</option>
+              <option>PORTAL_VAGAS</option>
+              <option>BANCO_CENTRAL</option>
+              <option>IMPORTACAO_MANUAL</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Arquivo CSV ou Excel</label>
+            <input class="form-control" type="file" name="file" accept=".csv,.xlsx,.xls" required>
+          </div>
+          <button class="btn btn-primary">Importar e processar</button>
+        </form>
+      </div>
+    </div>
+    <div class="alert alert-info mt-3">
+      O importador reconhece variações comuns de cabeçalhos, normaliza os dados,
+      valida o CNPJ, classifica o setor, estima o porte e calcula a maturidade digital.
+    </div>
+  </div>
+</div>
+{% endblock %}

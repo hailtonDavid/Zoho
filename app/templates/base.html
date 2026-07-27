@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ZeptoMail Market Intelligence{% endblock %}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    :root { --app-bg:#f4f6f9; --app-muted:#64748b; --app-border:#e2e8f0; }
+    body { background:var(--app-bg); color:#172033; }
+    .navbar { min-height:64px; }
+    .navbar-brand { letter-spacing:-.02em; }
+    .nav-link.active { color:#fff!important; font-weight:600; }
+    .card { border:1px solid rgba(226,232,240,.95); box-shadow:0 4px 16px rgba(15,23,42,.05); }
+    .metric { border-left:4px solid #0d6efd; }
+    .metric-success { border-left-color:#198754; }
+    .metric-warning { border-left-color:#ffc107; }
+    .table thead th { background:#f8fafc; color:#475569; font-size:.76rem; text-transform:uppercase; letter-spacing:.035em; white-space:nowrap; }
+    .page-title { letter-spacing:-.025em; }
+    .text-muted-app { color:var(--app-muted); }
+    .empty-state { border:1px dashed #cbd5e1; background:#fff; border-radius:.75rem; padding:2.5rem 1rem; text-align:center; }
+    .source-url { max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:inline-block; vertical-align:bottom; }
+    .evidence { background:#f8fafc; border-left:3px solid #94a3b8; padding:.75rem; border-radius:.25rem; }
+    .score-ring { width:86px; height:86px; border-radius:50%; display:grid; place-items:center; background:conic-gradient(#0d6efd var(--score), #e2e8f0 0); }
+    .score-ring::before { content:""; width:66px; height:66px; border-radius:50%; background:#fff; position:absolute; }
+    .score-ring span { position:relative; z-index:1; font-weight:700; }
+    .sticky-actions { position:sticky; bottom:0; background:rgba(244,246,249,.95); backdrop-filter:blur(8px); border-top:1px solid var(--app-border); z-index:20; }
+    code, pre { white-space:pre-wrap; }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+  <div class="container-fluid px-3 px-lg-4">
+    <a class="navbar-brand fw-bold" href="{{ url_for('web.dashboard') }}">ZeptoMail Intelligence</a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#main-nav"><span class="navbar-toggler-icon"></span></button>
+    <div class="collapse navbar-collapse" id="main-nav">
+      <div class="navbar-nav ms-auto gap-lg-1">
+        <a class="nav-link {% if request.endpoint == 'web.dashboard' %}active{% endif %}" href="{{ url_for('web.dashboard') }}">Dashboard</a>
+        <a class="nav-link {% if request.endpoint == 'web.intelligence' %}active{% endif %}" href="{{ url_for('web.intelligence') }}">Inteligência</a>
+        <a class="nav-link {% if request.endpoint == 'web.collect' %}active{% endif %}" href="{{ url_for('web.collect') }}">Nova busca</a>
+        <a class="nav-link {% if request.endpoint == 'web.receita' %}active{% endif %}" href="{{ url_for('web.receita') }}">Receita Federal</a>
+        <a class="nav-link {% if request.endpoint in ['web.jobs','web.job'] %}active{% endif %}" href="{{ url_for('web.jobs') }}">Execuções</a>
+        <a class="nav-link {% if request.endpoint in ['web.companies','web.company_detail'] %}active{% endif %}" href="{{ url_for('web.companies') }}">Empresas</a>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<main class="container-fluid px-3 px-lg-4 py-4">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="alert alert-{{ category }} alert-dismissible fade show">
+        {{ message }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>
+    {% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

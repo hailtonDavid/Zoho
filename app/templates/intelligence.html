@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Inteligência de mercado | ZeptoMail{% endblock %}
+{% block content %}
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
+  <div><h1 class="h3 page-title mb-1">Inteligência de e-mail transacional</h1><p class="text-muted-app mb-0">Participação estimada na base observada, maturidade, funcionalidades e oportunidades.</p></div>
+  <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="{{ url_for('web.export',kind='csv') }}">CSV</a><a class="btn btn-primary" href="{{ url_for('web.export',kind='xlsx') }}">Excel</a></div>
+</div>
+
+<div class="alert alert-info">
+  Os percentuais abaixo representam a <strong>base observada</strong>. Não equivalem automaticamente à participação de mercado brasileira sem desenho amostral e ponderação estatística.
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-xl-8"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Fornecedores identificados</h2></div>
+    <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Fornecedor</th><th>Empresas</th><th>Participação por empresas</th><th>Participação por volume</th></tr></thead><tbody>
+      {% for row in provider_rows %}<tr><td><strong>{{ row.provider }}</strong></td><td>{{ row.companies }}</td><td>{{ row.company_share }}%</td><td>{{ row.volume_share }}%</td></tr>
+      {% else %}<tr><td colspan="4" class="text-center py-5 text-muted-app">Nenhum fornecedor identificado.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div></div>
+  <div class="col-xl-4"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Maturidade transacional</h2></div><div class="card-body">
+    {% for level,count in maturity_rows %}<div class="d-flex justify-content-between border-bottom py-2"><span>{{ level }}</span><strong>{{ count }}</strong></div>{% else %}<span class="text-muted-app">Sem dados.</span>{% endfor %}
+  </div></div></div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-5"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Funcionalidades transacionais detectadas</h2></div><div class="card-body">
+    {% for label,count in feature_rows %}<div class="d-flex justify-content-between border-bottom py-2"><span>{{ label }}</span><strong>{{ count }}</strong></div>{% else %}<span class="text-muted-app">Sem evidências públicas.</span>{% endfor %}
+  </div></div></div>
+  <div class="col-xl-7"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Empresas com maior potencial</h2></div><div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Empresa</th><th>Fornecedor</th><th>Maturidade</th><th>Volume estimado</th><th></th></tr></thead><tbody>
+    {% for company in opportunities %}<tr><td><strong>{{ company.display_name }}</strong><div class="small text-muted-app">{{ company.macro_sector or 'Setor não classificado' }}</div></td>
+    <td>{{ company.profile.primary_email_provider or 'Não identificado' }}</td>
+    <td>{{ company.profile.transactional_maturity_level or 'Não calculada' }}</td>
+    <td>{{ company.profile.formatted_volume }}</td><td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('web.company_detail',company_id=company.id) }}">Abrir</a></td></tr>
+    {% else %}<tr><td colspan="5" class="text-center py-5 text-muted-app">Sem oportunidades calculadas.</td></tr>{% endfor %}
+  </tbody></table></div></div></div>
+</div>
+{% endblock %}

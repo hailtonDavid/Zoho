@@ -1,0 +1,49 @@
+ZeptoMail Market Intelligence v3.0
+Python syntax: OK
+Jinja templates: OK
+Files: 44
+
+.dockerignore
+.env.example
+ATUALIZACAO_V2_1.md
+ATUALIZACAO_V3.md
+Dockerfile
+README.md
+app/__init__.py
+app/collectors/dns_intelligence.py
+app/collectors/rfb.py
+app/collectors/search.py
+app/collectors/website.py
+app/extensions.py
+app/models.py
+app/routes.py
+app/services/classify.py
+app/services/cnpj.py
+app/services/email_tools.py
+app/services/intelligence.py
+app/services/jobs.py
+app/templates/base.html
+app/templates/collect.html
+app/templates/companies.html
+app/templates/company_detail.html
+app/templates/dashboard.html
+app/templates/intelligence.html
+app/templates/job.html
+app/templates/jobs.html
+app/templates/receita.html
+config.py
+docker-compose.yml
+iniciar_docker.bat
+instance/.gitkeep
+parar_docker.bat
+requirements.txt
+run.py
+scripts/seed.py
+scripts/sync_receita.py
+tests/conftest.py
+tests/test_cnpj.py
+tests/test_email_tools.py
+tests/test_intelligence.py
+tests/test_provider_signatures.py
+tests/test_website_crawler.py
+tests/test_website_features.py

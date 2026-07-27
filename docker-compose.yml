@@ -1,0 +1,85 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: zeptomail-intelligence-web
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-altere-esta-chave-em-producao}
+      DATABASE_URL: postgresql+psycopg2://collector:collector@postgres:5432/collector
+      PIPELINE_VERSION: ${PIPELINE_VERSION:-collector-v3.0}
+      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+      BRAVE_SEARCH_ENDPOINT: ${BRAVE_SEARCH_ENDPOINT:-https://api.search.brave.com/res/v1/web/search}
+      RFB_CNPJ_BASE_URL: ${RFB_CNPJ_BASE_URL:-https://arquivos.receitafederal.gov.br/dados/cnpj/dados_abertos_cnpj/}
+      RFB_DOWNLOAD_TIMEOUT: ${RFB_DOWNLOAD_TIMEOUT:-300}
+      CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-ZohoMarketResearchBot/3.0}
+      CRAWLER_TIMEOUT: ${CRAWLER_TIMEOUT:-15}
+      CRAWLER_DELAY_SECONDS: ${CRAWLER_DELAY_SECONDS:-1}
+      CRAWLER_MAX_PAGES: ${CRAWLER_MAX_PAGES:-15}
+      DNS_TIMEOUT: ${DNS_TIMEOUT:-5}
+      DNS_LIFETIME: ${DNS_LIFETIME:-8}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - collector_instance:/app/instance
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+
+  rfb-scheduler:
+    profiles: ["scheduler"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: zeptomail-rfb-scheduler
+    restart: unless-stopped
+    command: ["python", "scripts/sync_receita.py"]
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-altere-esta-chave-em-producao}
+      DATABASE_URL: postgresql+psycopg2://collector:collector@postgres:5432/collector
+      PIPELINE_VERSION: ${PIPELINE_VERSION:-collector-v3.0}
+      RFB_CNPJ_BASE_URL: ${RFB_CNPJ_BASE_URL:-https://arquivos.receitafederal.gov.br/dados/cnpj/dados_abertos_cnpj/}
+      RFB_DOWNLOAD_TIMEOUT: ${RFB_DOWNLOAD_TIMEOUT:-300}
+      CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-ZohoMarketResearchBot/3.0}
+      RFB_AUTO_REFERENCE: ${RFB_AUTO_REFERENCE:-}
+      RFB_AUTO_LIMIT: ${RFB_AUTO_LIMIT:-10000}
+      RFB_AUTO_UF: ${RFB_AUTO_UF:-}
+      RFB_AUTO_CNAE_PREFIXES: ${RFB_AUTO_CNAE_PREFIXES:-62,63,47,64,65,66,49,52,53,85,86}
+      RFB_AUTO_INCLUDE_SIMPLES: ${RFB_AUTO_INCLUDE_SIMPLES:-false}
+      RFB_SYNC_INTERVAL_DAYS: ${RFB_SYNC_INTERVAL_DAYS:-30}
+      RFB_SYNC_RUN_ONCE: ${RFB_SYNC_RUN_ONCE:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - collector_instance:/app/instance
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: zeptomail-intelligence-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: collector
+      POSTGRES_PASSWORD: collector
+      POSTGRES_DB: collector
+    volumes:
+      - collector_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U collector -d collector"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    ports:
+      - "5432:5432"
+
+volumes:
+  collector_instance:
+  collector_postgres:

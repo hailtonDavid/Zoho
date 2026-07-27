@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Dashboard | ZeptoMail Intelligence{% endblock %}
+{% block content %}
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
+  <div><h1 class="h3 page-title mb-1">Dashboard executivo</h1><p class="text-muted-app mb-0">Empresas, e-mails, dados oficiais e sinais de tecnologia transacional.</p></div>
+  <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="{{ url_for('web.intelligence') }}">Abrir inteligência de mercado</a><a class="btn btn-primary" href="{{ url_for('web.collect') }}">Nova busca</a></div>
+</div>
+
+<div class="row g-3 mb-4">
+{% for label,value,note,css in [
+ ('Empresas',metrics.companies,'identificadas',''),
+ ('E-mails públicos',metrics.emails,metrics.coverage|string+'% das empresas',''),
+ ('Dados Receita',metrics.rfb_rate|string+'%',metrics.rfb_confirmed|string+' confirmadas','metric-success'),
+ ('Fornecedor detectado',metrics.provider_rate|string+'%',metrics.provider_identified|string+' empresas','metric-warning'),
+ ('DMARC publicado',metrics.dmarc_rate|string+'%',metrics.dmarc|string+' empresas','metric-success')
+] %}
+<div class="col-md-6 col-xl"><div class="card metric {{ css }} h-100"><div class="card-body"><small class="text-muted-app">{{ label }}</small><div class="display-6 fw-semibold">{{ value }}</div><small class="text-muted-app">{{ note }}</small></div></div></div>
+{% endfor %}
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-6"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Empresas por setor</h2></div><div class="card-body">
+    {% for sector,count in sectors %}<div class="d-flex justify-content-between border-bottom py-2"><span>{{ sector or 'NÃO CLASSIFICADO' }}</span><strong>{{ count }}</strong></div>
+    {% else %}<div class="empty-state">Sem dados. Inicie a primeira busca.</div>{% endfor %}
+  </div></div></div>
+  <div class="col-xl-6"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Fornecedor transacional provável</h2></div><div class="card-body">
+    {% for provider,count in providers %}<div class="d-flex justify-content-between border-bottom py-2"><span>{{ provider or 'NÃO IDENTIFICADO' }}</span><strong>{{ count }}</strong></div>
+    {% else %}<div class="empty-state">Execute a análise DNS para identificar fornecedores.</div>{% endfor %}
+  </div></div></div>
+</div>
+
+<div class="card mt-4">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center"><h2 class="h5 mb-0">Últimas execuções</h2><a class="small" href="{{ url_for('web.jobs') }}">Histórico completo</a></div>
+  <div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>Tipo</th><th>Status</th><th>Empresas</th><th>E-mails</th><th>Mensagem</th><th></th></tr></thead>
+    <tbody>{% for job in jobs %}
+      <tr><td>{{ {'WEBSITE_INTELLIGENCE':'Site + DNS + documentação','RFB_OPEN_DATA':'Receita Federal','RFB_LOCAL_ENRICHMENT':'Enriquecimento Receita'}.get(job.job_type,job.job_type) }}</td>
+      <td><span class="badge text-bg-{{ 'success' if job.status=='SUCCESS' else 'danger' if job.status=='FAILED' else 'warning' }}">{{ job.status }}</span></td>
+      <td>{{ job.companies_created+job.companies_updated }}</td><td>{{ job.emails_found }}</td>
+      <td class="text-truncate" style="max-width:480px">{{ job.progress_message }}</td>
+      <td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('web.job',job_id=job.id) }}">Abrir</a></td></tr>
+    {% else %}<tr><td colspan="6" class="text-center text-muted-app py-5">Nenhuma execução.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

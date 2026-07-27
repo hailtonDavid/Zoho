@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}{{ company.display_name }} | ZeptoMail Intelligence{% endblock %}
+{% block content %}
+<div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 mb-4">
+  <div><div class="small text-muted-app mb-1">Ficha completa da empresa</div><h1 class="h3 page-title mb-1">{{ company.display_name }}</h1><div class="text-muted-app">{{ company.domain or 'Domínio não identificado' }} · {{ company.cnpj or 'CNPJ não informado' }}</div></div>
+  <div class="d-flex flex-wrap gap-2">
+    {% if company.website_url %}<a class="btn btn-outline-secondary" href="{{ company.website_url }}" target="_blank" rel="noopener">Abrir site</a>{% endif %}
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#retry-modal">Analisar novamente</button>
+    <form method="post" action="{{ url_for('web.enrich_rfb',company_id=company.id) }}"><button class="btn btn-outline-primary">Consultar índice da Receita</button></form>
+    <a class="btn btn-light border" href="{{ url_for('web.companies') }}">Voltar</a>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-2"><div class="card h-100"><div class="card-body"><small class="text-muted-app">E-mails</small><div class="h3 mb-0">{{ company.active_emails|length }}</div></div></div></div>
+  <div class="col-md-2"><div class="card h-100"><div class="card-body"><small class="text-muted-app">Fornecedor provável</small><div class="h6 mt-2 mb-0">{{ company.profile.primary_email_provider or 'Não identificado' }}</div></div></div></div>
+  <div class="col-md-2"><div class="card h-100"><div class="card-body"><small class="text-muted-app">Confiança fornecedor</small><div class="h4 mb-0">{{ company.profile.provider_confidence|round|int if company.profile.provider_confidence else 0 }}%</div></div></div></div>
+  <div class="col-md-2"><div class="card h-100"><div class="card-body"><small class="text-muted-app">Maturidade</small><div class="h6 mt-2 mb-0">{{ company.profile.transactional_maturity_level or 'Não calculada' }}</div></div></div></div>
+  <div class="col-md-2"><div class="card h-100"><div class="card-body"><small class="text-muted-app">Score</small><div class="h3 mb-0">{{ company.profile.transactional_maturity_score|round|int if company.profile.transactional_maturity_score is not none else 0 }}</div></div></div></div>
+  <div class="col-md-2"><div class="card h-100"><div class="card-body"><small class="text-muted-app">Volume estimado</small><div class="h6 mt-2 mb-0">{{ company.profile.formatted_volume }}</div></div></div></div>
+</div>
+
+<ul class="nav nav-tabs mb-4" role="tablist">
+  <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#overview">Visão geral</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#rfb">Receita Federal</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#emails">E-mails</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#dns">DNS e fornecedores</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#features">Funcionalidades</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#docs">Documentação pública</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#history">Histórico</button></li>
+</ul>
+
+<div class="tab-content">
+<div class="tab-pane fade show active" id="overview">
+  <div class="row g-4">
+    <div class="col-xl-7"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Resumo de inteligência</h2></div><div class="card-body">
+      <dl class="row mb-0">
+        <dt class="col-sm-5">Setor</dt><dd class="col-sm-7">{{ company.macro_sector or 'Não classificado' }}</dd>
+        <dt class="col-sm-5">Maturidade digital</dt><dd class="col-sm-7">{{ company.digital_maturity or 'Não calculada' }}{% if company.digital_maturity_score is not none %} · {{ company.digital_maturity_score|round|int }}/100{% endif %}</dd>
+        <dt class="col-sm-5">Maturidade transacional</dt><dd class="col-sm-7">{{ company.profile.transactional_maturity_level or 'Não calculada' }} · {{ company.profile.transactional_maturity_score|round|int if company.profile.transactional_maturity_score is not none else 0 }}/100</dd>
+        <dt class="col-sm-5">Provedor de recebimento</dt><dd class="col-sm-7">{{ company.profile.receiving_provider or 'Não identificado' }}</dd>
+        <dt class="col-sm-5">Provedor transacional provável</dt><dd class="col-sm-7">{{ company.profile.primary_email_provider or 'Não identificado' }}</dd>
+        <dt class="col-sm-5">Faixa mensal potencial</dt><dd class="col-sm-7">{{ company.profile.formatted_volume }} · confiança {{ company.profile.volume_confidence or 'não calculada' }}</dd>
+        <dt class="col-sm-5">Método da estimativa</dt><dd class="col-sm-7">{{ company.profile.volume_method or 'Não calculado' }}</dd>
+      </dl>
+    </div></div></div>
+    <div class="col-xl-5"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Autenticação e governança</h2></div><div class="card-body">
+      <div class="d-flex justify-content-between border-bottom py-3"><span>SPF</span><span class="badge text-bg-{{ 'success' if company.profile.has_spf else 'secondary' }}">{{ 'PUBLICADO' if company.profile.has_spf else 'NÃO LOCALIZADO' }}</span></div>
+      <div class="d-flex justify-content-between border-bottom py-3"><span>DKIM</span><span class="badge text-bg-{{ 'success' if company.profile.has_dkim else 'secondary' }}">{{ 'LOCALIZADO' if company.profile.has_dkim else 'NÃO LOCALIZADO' }}</span></div>
+      <div class="d-flex justify-content-between border-bottom py-3"><span>DMARC</span><span class="badge text-bg-{{ 'success' if company.profile.has_dmarc else 'secondary' }}">{{ company.profile.dmarc_policy or ('PUBLICADO' if company.profile.has_dmarc else 'NÃO LOCALIZADO') }}</span></div>
+      <div class="small text-muted-app mt-3">A ausência de DKIM conhecido não prova ausência de DKIM: a consulta depende dos seletores publicados.</div>
+    </div></div></div>
+  </div>
+</div>
+
+<div class="tab-pane fade" id="rfb">
+  <div class="card"><div class="card-header bg-white py-3 d-flex justify-content-between"><h2 class="h5 mb-0">Dados cadastrais oficiais</h2><span class="badge text-bg-{{ 'success' if company.profile.rfb_match_status=='CONFIRMADO' else 'warning' }}">{{ company.profile.rfb_match_status or 'NÃO CONSULTADO' }}</span></div><div class="card-body">
+    <div class="row g-4">
+      <div class="col-lg-6"><dl class="row mb-0">
+        <dt class="col-5">Razão social</dt><dd class="col-7">{{ company.corporate_name or '—' }}</dd>
+        <dt class="col-5">Nome fantasia</dt><dd class="col-7">{{ company.trade_name or '—' }}</dd>
+        <dt class="col-5">CNPJ</dt><dd class="col-7">{{ company.cnpj or '—' }}</dd>
+        <dt class="col-5">Situação</dt><dd class="col-7">{{ company.profile.registration_status or '—' }}</dd>
+        <dt class="col-5">Início da atividade</dt><dd class="col-7">{{ company.profile.activity_start_date.strftime('%d/%m/%Y') if company.profile.activity_start_date else '—' }}</dd>
+        <dt class="col-5">CNAE principal</dt><dd class="col-7">{{ company.main_cnae or '—' }}</dd>
+        <dt class="col-5">Natureza jurídica</dt><dd class="col-7">{{ company.profile.legal_nature_description or company.profile.legal_nature_code or '—' }}</dd>
+        <dt class="col-5">Porte</dt><dd class="col-7">{{ company.profile.legal_size or '—' }}</dd>
+        <dt class="col-5">Capital social</dt><dd class="col-7">{{ company.profile.share_capital|brl }}</dd>
+      </dl></div>
+      <div class="col-lg-6"><dl class="row mb-0">
+        <dt class="col-5">Endereço</dt><dd class="col-7">{{ company.profile.street_type or '' }} {{ company.profile.street or '' }}, {{ company.profile.number or 's/n' }} {{ company.profile.complement or '' }}</dd>
+        <dt class="col-5">Bairro</dt><dd class="col-7">{{ company.profile.district or '—' }}</dd>
+        <dt class="col-5">Município/UF</dt><dd class="col-7">{{ company.municipality or '—' }}/{{ company.uf or '—' }}</dd>
+        <dt class="col-5">CEP</dt><dd class="col-7">{{ company.profile.postal_code or '—' }}</dd>
+        <dt class="col-5">Telefone 1</dt><dd class="col-7">{{ company.profile.phone_1 or '—' }}</dd>
+        <dt class="col-5">Telefone 2</dt><dd class="col-7">{{ company.profile.phone_2 or '—' }}</dd>
+        <dt class="col-5">E-mail cadastral</dt><dd class="col-7">{{ company.profile.rfb_email or '—' }}</dd>
+        <dt class="col-5">Simples</dt><dd class="col-7">{{ company.profile.simples_option or 'Não consultado' }}</dd>
+        <dt class="col-5">MEI</dt><dd class="col-7">{{ company.profile.mei_option or 'Não consultado' }}</dd>
+        <dt class="col-5">Referência</dt><dd class="col-7">{{ company.profile.rfb_reference or '—' }}</dd>
+      </dl></div>
+    </div>
+    {% if company.profile.rfb_match_candidates %}<hr><h3 class="h6">Correspondências para revisão</h3><pre>{{ company.profile.rfb_match_candidates|tojson(indent=2) }}</pre>{% endif %}
+  </div></div>
+</div>
+
+<div class="tab-pane fade" id="emails">
+  <div class="card"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">E-mails públicos localizados</h2></div><div class="card-body p-0">
+  {% if company.active_emails %}<div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>E-mail</th><th>Tipo</th><th>Validação</th><th>Confiança</th><th>Origem</th><th></th></tr></thead><tbody>
+  {% for email in company.active_emails %}<tr><td><strong>{{ email.email }}</strong><div class="small text-muted-app">{{ email.last_seen_at.strftime('%d/%m/%Y %H:%M') }}</div></td><td>{{ email.contact_type_label }}</td><td><span class="badge text-bg-success">Sintaxe</span> <span class="badge text-bg-{{ 'success' if email.mx_valid else 'secondary' }}">MX {{ 'OK' if email.mx_valid else 'não confirmado' }}</span></td><td><span class="badge text-bg-{{ email.confidence_badge }}">{{ email.confidence_label }}</span><div class="small">{{ email.display_confidence|round|int }} de 85</div></td><td>{% if email.source_url %}<a class="source-url" href="{{ email.source_url }}" target="_blank" rel="noopener">{{ email.source_page_title or email.source_url }}</a>{% else %}{{ email.source_type }}{% endif %}</td><td><form method="post" action="{{ url_for('web.suppress',email_id=email.id) }}"><button class="btn btn-sm btn-outline-danger">Suprimir</button></form></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="empty-state m-4"><h3 class="h5">Nenhum e-mail público localizado</h3><p class="text-muted-app">Amplie a busca ou informe outro site.</p></div>{% endif %}
+  </div></div>
+</div>
+
+<div class="tab-pane fade" id="dns">
+  <div class="row g-4">
+    <div class="col-xl-5"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Fornecedores e evidências</h2></div><div class="card-body">
+      {% for provider,score in ranked_providers %}<div class="border rounded p-3 mb-3"><div class="d-flex justify-content-between"><strong>{{ provider }}</strong><span class="badge text-bg-primary">{{ [score,100]|min|round|int }}%</span></div>{% for evidence in company.provider_evidence if evidence.provider==provider %}<div class="small text-muted-app mt-2">{{ evidence.evidence_type }} · {{ evidence.evidence_value }}</div>{% endfor %}</div>{% else %}<div class="empty-state">Nenhum fornecedor identificado.</div>{% endfor %}
+    </div></div></div>
+    <div class="col-xl-7"><div class="card h-100"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Registros DNS observados</h2></div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Tipo</th><th>Host</th><th>Finalidade</th><th>Valor</th><th>Indício</th></tr></thead><tbody>
+      {% for record in company.dns_records %}<tr><td>{{ record.record_type }}</td><td>{{ record.hostname }}</td><td>{{ record.purpose }}</td><td style="max-width:430px;word-break:break-all">{{ record.value }}</td><td>{{ record.provider_hint or '—' }}</td></tr>{% else %}<tr><td colspan="5" class="text-center py-5 text-muted-app">Análise DNS ainda não executada.</td></tr>{% endfor %}
+    </tbody></table></div></div></div>
+  </div>
+</div>
+
+<div class="tab-pane fade" id="features">
+  <div class="row g-3">{% for feature in company.transactional_features %}<div class="col-lg-6"><div class="card h-100"><div class="card-body"><div class="d-flex justify-content-between"><h3 class="h6">{{ feature.label }}</h3><span class="badge text-bg-success">{{ feature.confidence|round|int }}%</span></div><div class="evidence small">{{ feature.evidence_text }}</div>{% if feature.evidence_url %}<a class="small d-block mt-3 source-url" href="{{ feature.evidence_url }}" target="_blank" rel="noopener">{{ feature.evidence_url }}</a>{% endif %}</div></div></div>{% else %}<div class="col-12"><div class="empty-state">Nenhuma funcionalidade transacional foi localizada nas páginas visitadas.</div></div>{% endfor %}</div>
+</div>
+
+<div class="tab-pane fade" id="docs">
+  <div class="card"><div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Tipo</th><th>Título</th><th>Evidência</th><th>Fornecedor mencionado</th><th>Fonte</th></tr></thead><tbody>
+    {% for doc in company.public_documents %}<tr><td>{{ doc.document_type }}</td><td>{{ doc.title or '—' }}</td><td style="max-width:460px">{{ doc.evidence_text or '—' }}</td><td>{{ doc.provider_mention or '—' }}</td><td><a class="source-url" href="{{ doc.url }}" target="_blank" rel="noopener">{{ doc.url }}</a></td></tr>{% else %}<tr><td colspan="5" class="text-center py-5 text-muted-app">Nenhuma documentação técnica pública localizada.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+</div>
+
+<div class="tab-pane fade" id="history">
+  <div class="card"><div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Data</th><th>Tipo</th><th>Status</th><th>Mensagem</th><th></th></tr></thead><tbody>
+    {% for job in company_jobs %}<tr><td>{{ job.created_at.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ job.job_type }}</td><td>{{ job.status }}</td><td>{{ job.progress_message }}</td><td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('web.job',job_id=job.id) }}">Abrir</a></td></tr>{% else %}<tr><td colspan="5" class="text-center py-5 text-muted-app">Sem histórico vinculado.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+</div>
+</div>
+
+<div class="modal fade" id="retry-modal" tabindex="-1"><div class="modal-dialog"><div class="modal-content"><form method="post" action="{{ url_for('web.collect_again',company_id=company.id) }}"><div class="modal-header"><h2 class="modal-title h5">Nova análise</h2><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><label class="form-label">Site ou domínio</label><input class="form-control mb-3" name="website" value="{{ company.website_url or company.domain or '' }}"><label class="form-label">Profundidade</label><select class="form-select" name="max_pages"><option value="15">Completa — 15 páginas</option><option value="25" selected>Profunda — 25 páginas</option><option value="30">Máxima — 30 páginas</option></select></div><div class="modal-footer"><button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Executar análise</button></div></form></div></div></div>
+{% endblock %}

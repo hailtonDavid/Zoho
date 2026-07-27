@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}CNAE → setor | ZeptoMail{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Mapeamento CNAE → setor</h1>
+<div class="row g-4">
+  <div class="col-xl-4">
+    <div class="card">
+      <div class="card-header fw-semibold">Adicionar ou atualizar</div>
+      <div class="card-body">
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label">CNAE ou prefixo</label>
+            <input class="form-control" name="cnae_prefix" placeholder="6201501 ou 62" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Setor macro</label>
+            <select class="form-select" name="setor_macro">
+              {% for sector in ["E-COMMERCE","FINTECH","SAAS","VAREJO","FINANCEIRO","LOGISTICA","SAUDE_DIGITAL","EDTECH","OUTROS"] %}
+                <option>{{ sector }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Setor micro</label>
+            <input class="form-control" name="setor_micro">
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" name="aprovado_po" id="approved">
+            <label class="form-check-label" for="approved">Mapeamento aprovado pelo PO</label>
+          </div>
+          <button class="btn btn-primary">Salvar</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-8">
+    <div class="card">
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>CNAE/prefixo</th><th>Setor macro</th><th>Setor micro</th><th>Aprovado</th></tr></thead>
+          <tbody>
+          {% for item in mappings %}
+            <tr>
+              <td>{{ item.cnae_prefix }}</td>
+              <td>{{ item.setor_macro }}</td>
+              <td>{{ item.setor_micro or "—" }}</td>
+              <td>{{ "SIM" if item.aprovado_po else "NÃO" }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="4" class="text-secondary">Nenhum mapeamento cadastrado.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
