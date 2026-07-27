@@ -40,6 +40,7 @@
         <a class="nav-link {% if request.endpoint == 'web.intelligence' %}active{% endif %}" href="{{ url_for('web.intelligence') }}">Inteligência</a>
         <a class="nav-link {% if request.endpoint == 'web.collect' %}active{% endif %}" href="{{ url_for('web.collect') }}">Nova busca</a>
         <a class="nav-link {% if request.endpoint == 'web.receita' %}active{% endif %}" href="{{ url_for('web.receita') }}">Receita Federal</a>
+        <a class="nav-link {% if request.endpoint == 'web.sources' %}active{% endif %}" href="{{ url_for('web.sources') }}">Fontes</a>
         <a class="nav-link {% if request.endpoint in ['web.jobs','web.job'] %}active{% endif %}" href="{{ url_for('web.jobs') }}">Execuções</a>
         <a class="nav-link {% if request.endpoint in ['web.companies','web.company_detail'] %}active{% endif %}" href="{{ url_for('web.companies') }}">Empresas</a>
       </div>

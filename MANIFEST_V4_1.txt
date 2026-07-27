@@ -1,0 +1,75 @@
+ZeptoMail Market Intelligence v4.1
+Correção: sincronização dos Dados Abertos do CNPJ
+Arquivos Python: 31
+Sintaxe Python: OK
+Templates Jinja: OK
+Total de arquivos: 58
+
+Principais correções:
+- validação de competência AAAA-MM;
+- bloqueio de CNPJ no campo de competência;
+- retentativas para HTTP 429/500/502/503/504;
+- descoberta alternativa da competência mais recente;
+- URLs diretas para ZIPs quando a listagem do diretório falhar;
+- verificação de integridade dos ZIPs;
+- mensagem de indisponibilidade sem apagar dados;
+
+Arquivos:
+.dockerignore
+.env.example
+ATUALIZACAO_V2_1.md
+ATUALIZACAO_V3.md
+ATUALIZACAO_V4.md
+CORRECAO_RECEITA_V4_1.md
+Dockerfile
+MANIFEST.txt
+MANIFEST_V4.txt
+README.md
+app/__init__.py
+app/collectors/dns_intelligence.py
+app/collectors/rfb.py
+app/collectors/search.py
+app/collectors/website.py
+app/connectors/__init__.py
+app/connectors/base.py
+app/connectors/commercial.py
+app/connectors/tranco.py
+app/extensions.py
+app/models.py
+app/routes.py
+app/services/classify.py
+app/services/cnpj.py
+app/services/connector_orchestration.py
+app/services/email_tools.py
+app/services/intelligence.py
+app/services/jobs.py
+app/services/source_catalog.py
+app/services/tranco_service.py
+app/templates/base.html
+app/templates/collect.html
+app/templates/companies.html
+app/templates/company_detail.html
+app/templates/dashboard.html
+app/templates/intelligence.html
+app/templates/job.html
+app/templates/jobs.html
+app/templates/receita.html
+app/templates/sources.html
+config.py
+data/importacao_externa_exemplo.csv
+docker-compose.yml
+docs/FONTES_E_RASTREABILIDADE.md
+iniciar_docker.bat
+instance/.gitkeep
+parar_docker.bat
+requirements.txt
+run.py
+scripts/seed.py
+scripts/sync_receita.py
+tests/conftest.py
+tests/test_cnpj.py
+tests/test_email_tools.py
+tests/test_intelligence.py
+tests/test_provider_signatures.py
+tests/test_website_crawler.py
+tests/test_website_features.py

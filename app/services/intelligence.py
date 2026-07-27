@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 from ..extensions import db
 from ..models import (
     CompanyProfile, ProviderEvidence, DNSRecord,
-    TransactionalFeature, PublicDocumentEvidence,
+    TransactionalFeature, PublicDocumentEvidence, DomainMetric,
 )
 
 HIGH_TRANSACTIONAL_SECTORS = {"E-COMMERCE", "FINTECH", "FINANCEIRO", "SAAS", "LOGISTICA"}
@@ -63,6 +63,17 @@ def _best_provider(company, channel):
     provider, score = max(scores.items(), key=lambda item: item[1])
     return provider, min(100, round(score, 1))
 
+def _latest_metric(company, metric_code):
+    metrics = [
+        item for item in company.domain_metrics
+        if item.metric_code == metric_code and item.numeric_value is not None
+    ]
+    if not metrics:
+        return None
+    metrics.sort(key=lambda item: item.collected_at or datetime.min, reverse=True)
+    return float(metrics[0].numeric_value)
+
+
 def _size_score(profile):
     size = (profile.legal_size or "").upper()
     if "MICRO" in size or size in {"01", "ME"}:
@@ -94,13 +105,62 @@ def _estimate_volume(company, feature_count):
     }.get(sector, 1.0)
     feature_factor = 1 + min(feature_count, 8) * 0.12
 
-    low = int(round(low * sector_factor * feature_factor, -2))
-    high = int(round(high * sector_factor * feature_factor, -2))
+    low = low * sector_factor * feature_factor
+    high = high * sector_factor * feature_factor
+
+    visits = _latest_metric(company, "MONTHLY_VISITS")
+    pageviews = _latest_metric(company, "MONTHLY_PAGEVIEWS")
+    employees = _latest_metric(company, "EMPLOYEE_COUNT")
+    tranco_rank = _latest_metric(company, "TRANCO_RANK")
+
+    evidence_notes = []
+    if visits:
+        # Conversão conservadora: parte das visitas gera eventos transacionais.
+        traffic_low = visits * (0.08 if sector == "E-COMMERCE" else 0.03)
+        traffic_high = visits * (0.80 if sector == "E-COMMERCE" else 0.35)
+        low = max(low, traffic_low)
+        high = max(high, traffic_high)
+        confidence = "ALTA"
+        evidence_notes.append(f"{int(visits):,} visitas mensais estimadas")
+
+    if pageviews:
+        page_low = pageviews * 0.01
+        page_high = pageviews * 0.18
+        low = max(low, page_low)
+        high = max(high, page_high)
+        confidence = "ALTA" if confidence == "ALTA" else "MÉDIA"
+        evidence_notes.append(f"{int(pageviews):,} pageviews mensais estimadas")
+
+    if employees:
+        employee_low = employees * 300
+        employee_high = employees * 8_000
+        low = max(low, employee_low)
+        high = max(high, employee_high)
+        confidence = "ALTA" if visits or pageviews else "MÉDIA"
+        evidence_notes.append(f"{int(employees)} funcionários estimados")
+
+    if tranco_rank:
+        # Ranking é apenas um proxy de relevância, nunca medição direta de tráfego.
+        rank_factor = (
+            3.0 if tranco_rank <= 10_000 else
+            2.0 if tranco_rank <= 100_000 else
+            1.4 if tranco_rank <= 500_000 else 1.1
+        )
+        low *= rank_factor
+        high *= rank_factor
+        evidence_notes.append(f"posição {int(tranco_rank):,} no Tranco")
+
+    low = max(100, int(round(low, -2)))
+    high = max(low, int(round(high, -2)))
     method = (
-        f"Faixa heurística por porte cadastral ({profile.legal_size or 'não informado'}), "
-        f"setor ({sector}) e {feature_count} funcionalidade(s) transacional(is) pública(s)."
+        f"Faixa estimada por porte cadastral ({profile.legal_size or 'não informado'}), "
+        f"setor ({sector}) e {feature_count} funcionalidade(s) transacional(is)."
     )
+    if evidence_notes:
+        method += " Proxies externos: " + "; ".join(evidence_notes) + "."
+    method += " A faixa representa potencial, não volume observado."
     return low, high, confidence, method
+
 
 def recompute_company_intelligence(company):
     profile = company.ensure_profile()

@@ -7,7 +7,7 @@
 </div>
 
 <div class="alert alert-info">
-  A aplicação usa os arquivos oficiais mensais do CNPJ. Ela não tenta automatizar a página de consulta individual protegida por captcha.
+  A aplicação usa os arquivos oficiais mensais do CNPJ. Ela não tenta automatizar a página de consulta individual protegida por captcha. A competência tem formato <strong>AAAA-MM</strong>; para consultar uma empresa, use o campo CNPJ da tela <a href="{{ url_for('web.collect') }}">Nova busca</a>.
 </div>
 
 <div class="row g-3 mb-4">
@@ -20,7 +20,7 @@
   <div class="col-xl-7"><div class="card"><div class="card-header bg-white py-3"><h2 class="h5 mb-0">Iniciar sincronização</h2></div><div class="card-body">
     <form method="post">
       <div class="row g-3">
-        <div class="col-md-3"><label class="form-label">Referência</label><input class="form-control" name="reference" placeholder="Mais recente"></div>
+        <div class="col-md-3"><label class="form-label">Competência mensal</label><input class="form-control" type="month" name="reference"><div class="form-text">Vazio = mais recente. Este campo não recebe CNPJ.</div></div>
         <div class="col-md-3"><label class="form-label">Limite</label><input class="form-control" type="number" name="limit" value="1000" min="1" max="50000"></div>
         <div class="col-md-2"><label class="form-label">UF</label><input class="form-control text-uppercase" name="uf" maxlength="2" placeholder="GO"></div>
         <div class="col-md-4"><label class="form-label">Prefixos CNAE</label><input class="form-control" name="cnae_prefixes" placeholder="62,63,47,64"></div>

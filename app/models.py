@@ -54,6 +54,18 @@ class Company(db.Model):
         "PublicDocumentEvidence", back_populates="company",
         cascade="all, delete-orphan", lazy="selectin"
     )
+    technology_evidence = db.relationship(
+        "TechnologyEvidence", back_populates="company",
+        cascade="all, delete-orphan", lazy="selectin"
+    )
+    domain_metrics = db.relationship(
+        "DomainMetric", back_populates="company",
+        cascade="all, delete-orphan", lazy="selectin"
+    )
+    connector_runs = db.relationship(
+        "ConnectorRun", back_populates="company",
+        cascade="all, delete-orphan", lazy="selectin"
+    )
 
     @property
     def display_name(self):
@@ -79,6 +91,27 @@ class Company(db.Model):
                 data[key] = value.isoformat()
         data["emails"] = [item.as_dict() for item in self.emails]
         data["profile"] = self.profile.as_dict() if self.profile else None
+        data["technology_evidence"] = [
+            {
+                "technology": item.technology,
+                "category": item.category,
+                "source_code": item.source_code,
+                "confidence": item.confidence,
+                "source_url": item.source_url,
+            }
+            for item in self.technology_evidence
+        ]
+        data["domain_metrics"] = [
+            {
+                "metric_code": item.metric_code,
+                "numeric_value": item.numeric_value,
+                "text_value": item.text_value,
+                "source_code": item.source_code,
+                "reference_date": item.reference_date,
+                "confidence": item.confidence,
+            }
+            for item in self.domain_metrics
+        ]
         return data
 
 class EmailContact(db.Model):
@@ -356,3 +389,100 @@ class CollectionJob(db.Model):
     @property
     def pages_visited(self):
         return (self.parameters or {}).get("pages_visited", [])
+
+
+class DataSource(db.Model):
+    __tablename__ = "data_sources"
+
+    code = db.Column(db.String(50), primary_key=True)
+    name = db.Column(db.String(160), nullable=False)
+    category = db.Column(db.String(80), nullable=False)
+    access_mode = db.Column(db.String(40), nullable=False)
+    commercial = db.Column(db.Boolean, default=False, nullable=False)
+    enabled = db.Column(db.Boolean, default=True, nullable=False)
+    credential_env = db.Column(db.String(100))
+    documentation_url = db.Column(db.String(1000))
+    terms_url = db.Column(db.String(1000))
+    description = db.Column(db.Text)
+    last_status = db.Column(db.String(40))
+    last_error = db.Column(db.Text)
+    last_run_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow,
+        onupdate=datetime.utcnow, nullable=False
+    )
+
+    @property
+    def status_badge(self):
+        return {
+            "PRONTO": "success",
+            "ATIVO": "success",
+            "CHAVE_AUSENTE": "warning",
+            "NÃO_IMPLEMENTADO": "secondary",
+            "ERRO": "danger",
+            "DESATIVADO": "secondary",
+        }.get(self.last_status, "info")
+
+
+class ConnectorRun(db.Model):
+    __tablename__ = "connector_runs"
+
+    id = db.Column(db.String(36), primary_key=True, default=uid)
+    source_code = db.Column(
+        db.String(50), db.ForeignKey("data_sources.code"),
+        nullable=False, index=True
+    )
+    company_id = db.Column(
+        db.String(36), db.ForeignKey("companies.id"),
+        nullable=True, index=True
+    )
+    status = db.Column(db.String(30), nullable=False, default="RUNNING")
+    parameters = db.Column(db.JSON, default=dict)
+    records_received = db.Column(db.Integer, default=0)
+    evidences_created = db.Column(db.Integer, default=0)
+    error = db.Column(db.Text)
+    started_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    finished_at = db.Column(db.DateTime)
+
+    company = db.relationship("Company", back_populates="connector_runs")
+    source_catalog = db.relationship("DataSource")
+
+
+class TechnologyEvidence(db.Model):
+    __tablename__ = "technology_evidence"
+
+    id = db.Column(db.String(36), primary_key=True, default=uid)
+    company_id = db.Column(
+        db.String(36), db.ForeignKey("companies.id"),
+        nullable=False, index=True
+    )
+    technology = db.Column(db.String(160), nullable=False, index=True)
+    category = db.Column(db.String(120))
+    evidence_type = db.Column(db.String(60), nullable=False)
+    evidence_value = db.Column(db.Text)
+    source_code = db.Column(db.String(50), nullable=False, index=True)
+    source_url = db.Column(db.String(1000))
+    confidence = db.Column(db.Float, default=0)
+    collected_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    company = db.relationship("Company", back_populates="technology_evidence")
+
+
+class DomainMetric(db.Model):
+    __tablename__ = "domain_metrics"
+
+    id = db.Column(db.String(36), primary_key=True, default=uid)
+    company_id = db.Column(
+        db.String(36), db.ForeignKey("companies.id"),
+        nullable=False, index=True
+    )
+    metric_code = db.Column(db.String(80), nullable=False, index=True)
+    numeric_value = db.Column(db.Float)
+    text_value = db.Column(db.String(500))
+    source_code = db.Column(db.String(50), nullable=False, index=True)
+    reference_date = db.Column(db.String(30))
+    confidence = db.Column(db.Float, default=0)
+    collected_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    company = db.relationship("Company", back_populates="domain_metrics")

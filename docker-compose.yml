@@ -10,17 +10,24 @@ services:
     environment:
       SECRET_KEY: ${SECRET_KEY:-altere-esta-chave-em-producao}
       DATABASE_URL: postgresql+psycopg2://collector:collector@postgres:5432/collector
-      PIPELINE_VERSION: ${PIPELINE_VERSION:-collector-v3.0}
+      PIPELINE_VERSION: ${PIPELINE_VERSION:-collector-v4.1}
       BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
       BRAVE_SEARCH_ENDPOINT: ${BRAVE_SEARCH_ENDPOINT:-https://api.search.brave.com/res/v1/web/search}
       RFB_CNPJ_BASE_URL: ${RFB_CNPJ_BASE_URL:-https://arquivos.receitafederal.gov.br/dados/cnpj/dados_abertos_cnpj/}
       RFB_DOWNLOAD_TIMEOUT: ${RFB_DOWNLOAD_TIMEOUT:-300}
-      CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-ZohoMarketResearchBot/3.0}
+      CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-ZohoMarketResearchBot/4.1}
       CRAWLER_TIMEOUT: ${CRAWLER_TIMEOUT:-15}
       CRAWLER_DELAY_SECONDS: ${CRAWLER_DELAY_SECONDS:-1}
       CRAWLER_MAX_PAGES: ${CRAWLER_MAX_PAGES:-15}
       DNS_TIMEOUT: ${DNS_TIMEOUT:-5}
       DNS_LIFETIME: ${DNS_LIFETIME:-8}
+      TRANCO_DOWNLOAD_TIMEOUT: ${TRANCO_DOWNLOAD_TIMEOUT:-180}
+      BUILTWITH_API_KEY: ${BUILTWITH_API_KEY:-}
+      WAPPALYZER_API_KEY: ${WAPPALYZER_API_KEY:-}
+      STORELEADS_API_KEY: ${STORELEADS_API_KEY:-}
+      SIMILARWEB_API_KEY: ${SIMILARWEB_API_KEY:-}
+      DNSLYTICS_API_KEY: ${DNSLYTICS_API_KEY:-}
+      PUBLICWWW_API_KEY: ${PUBLICWWW_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -45,10 +52,10 @@ services:
     environment:
       SECRET_KEY: ${SECRET_KEY:-altere-esta-chave-em-producao}
       DATABASE_URL: postgresql+psycopg2://collector:collector@postgres:5432/collector
-      PIPELINE_VERSION: ${PIPELINE_VERSION:-collector-v3.0}
+      PIPELINE_VERSION: ${PIPELINE_VERSION:-collector-v4.1}
       RFB_CNPJ_BASE_URL: ${RFB_CNPJ_BASE_URL:-https://arquivos.receitafederal.gov.br/dados/cnpj/dados_abertos_cnpj/}
       RFB_DOWNLOAD_TIMEOUT: ${RFB_DOWNLOAD_TIMEOUT:-300}
-      CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-ZohoMarketResearchBot/3.0}
+      CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-ZohoMarketResearchBot/4.1}
       RFB_AUTO_REFERENCE: ${RFB_AUTO_REFERENCE:-}
       RFB_AUTO_LIMIT: ${RFB_AUTO_LIMIT:-10000}
       RFB_AUTO_UF: ${RFB_AUTO_UF:-}

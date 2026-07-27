@@ -25,6 +25,8 @@ def create_app(config_class=Config):
 
     with app.app_context():
         db.create_all()
+        from .services.source_catalog import seed_source_catalog
+        seed_source_catalog()
         from .models import Company, CompanyProfile, EmailContact
         changed = EmailContact.query.filter(EmailContact.confidence > 85).update(
             {EmailContact.confidence: 85}, synchronize_session=False

@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urljoin
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 from flask import current_app
 from ..extensions import db
@@ -16,6 +18,49 @@ from ..models import (
 from ..services.cnpj import normalize_cnpj, validate_cnpj
 from ..services.email_tools import inspect_email, normalize_domain
 from ..services.intelligence import normalize_name, recompute_company_intelligence
+
+
+REFERENCE_PATTERN = re.compile(r"^20\d{2}-(0[1-9]|1[0-2])$")
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+
+class RFBReferenceError(ValueError):
+    pass
+
+
+class RFBUnavailableError(RuntimeError):
+    pass
+
+
+def normalize_reference(value):
+    value = str(value or "").strip()
+    if not value:
+        return None
+    if REFERENCE_PATTERN.fullmatch(value):
+        return value
+    digits = re.sub(r"\D", "", value)
+    if len(digits) == 14:
+        raise RFBReferenceError(
+            "O campo competência recebeu um CNPJ. Para sincronizar a base, "
+            "deixe-o vazio ou informe uma competência no formato AAAA-MM."
+        )
+    raise RFBReferenceError(
+        "Competência inválida. Deixe o campo vazio para usar a mais recente "
+        "ou informe no formato AAAA-MM, por exemplo 2026-01."
+    )
+
+
+def month_candidates(months=30):
+    now = datetime.utcnow()
+    year, month = now.year, now.month
+    values = []
+    for _ in range(months):
+        values.append(f"{year:04d}-{month:02d}")
+        month -= 1
+        if month == 0:
+            month = 12
+            year -= 1
+    return values
 
 STATUS_LABELS = {
     "01": "NULA", "02": "ATIVA", "03": "SUSPENSA",
@@ -57,29 +102,127 @@ class RFBCollector:
         self.download_dir.mkdir(parents=True, exist_ok=True)
         self.timeout = timeout
         self.session = requests.Session()
-        self.session.headers["User-Agent"] = current_app.config["CRAWLER_USER_AGENT"]
+        self.session.headers.update({
+            "User-Agent": current_app.config["CRAWLER_USER_AGENT"],
+            "Accept": "text/html,application/xhtml+xml,application/zip,*/*;q=0.8",
+        })
+        retry = Retry(
+            total=5, connect=5, read=5, status=5,
+            backoff_factor=1.5,
+            status_forcelist=sorted(RETRYABLE_STATUS),
+            allowed_methods=frozenset({"GET", "HEAD"}),
+            respect_retry_after_header=True,
+            raise_on_status=False,
+        )
+        adapter = HTTPAdapter(max_retries=retry, pool_connections=4, pool_maxsize=4)
+        self.session.mount("https://", adapter)
+        self.session.mount("http://", adapter)
+
+    def _request(self, url, **kwargs):
+        response = self.session.get(url, **kwargs)
+        if response.status_code in RETRYABLE_STATUS:
+            response.close()
+            raise RFBUnavailableError(
+                "O servidor de arquivos da Receita Federal está temporariamente "
+                f"indisponível (HTTP {response.status_code}). Tente novamente mais tarde; "
+                "os dados existentes foram preservados."
+            )
+        response.raise_for_status()
+        return response
+
+    def _probe_reference(self, reference):
+        reference = normalize_reference(reference)
+        self._last_probe_status = None
+        if not reference:
+            return False
+        url = urljoin(self.base_url, f"{reference}/Cnaes.zip")
+        try:
+            with self.session.get(
+                url, stream=True, timeout=35, headers={"Range": "bytes=0-3"}
+            ) as response:
+                self._last_probe_status = response.status_code
+                return response.status_code in (200, 206)
+        except requests.RequestException:
+            return False
 
     def latest_reference(self):
-        response = self.session.get(self.base_url, timeout=60)
-        response.raise_for_status()
         refs = []
-        for anchor in BeautifulSoup(response.text, "html.parser").select("a[href]"):
-            match = re.fullmatch(r"(\d{4}-\d{2})/?", anchor.get("href", "").strip())
-            if match:
-                refs.append(match.group(1))
-        if not refs:
-            raise RuntimeError("A Receita Federal não retornou referências mensais.")
-        return sorted(refs)[-1]
+        for url in (self.base_url, self.base_url + "?C=N;O=D"):
+            try:
+                response = self.session.get(url, timeout=60)
+                if response.status_code == 200:
+                    for anchor in BeautifulSoup(response.text, "html.parser").select("a[href]"):
+                        match = re.fullmatch(
+                            r"(\d{4}-\d{2})/?",
+                            anchor.get("href", "").strip(),
+                        )
+                        if match:
+                            refs.append(match.group(1))
+                response.close()
+            except requests.RequestException:
+                continue
+        for reference in sorted(set(refs), reverse=True):
+            if self._probe_reference(reference):
+                return reference
+
+        last_sync = (
+            RFBSync.query.filter_by(status="SUCCESS")
+            .order_by(RFBSync.finished_at.desc()).first()
+        )
+        preferred = []
+        if last_sync and normalize_reference(last_sync.reference):
+            preferred.append(last_sync.reference)
+        preferred.extend(month_candidates())
+        checked = set()
+        for reference in preferred:
+            if reference in checked:
+                continue
+            checked.add(reference)
+            if self._probe_reference(reference):
+                return reference
+            if self._last_probe_status in RETRYABLE_STATUS:
+                break
+
+        raise RFBUnavailableError(
+            "Não foi possível descobrir uma competência disponível no repositório "
+            "oficial da Receita Federal. O servidor pode estar temporariamente "
+            "indisponível. Tente novamente mais tarde."
+        )
+
+    def _synthetic_archives(self, reference):
+        base = urljoin(self.base_url, reference.rstrip("/") + "/")
+        names = ["Cnaes.zip", "Municipios.zip", "Naturezas.zip", "Motivos.zip", "Simples.zip"]
+        names += [f"Estabelecimentos{i}.zip" for i in range(10)]
+        names += [f"Empresas{i}.zip" for i in range(10)]
+        return [{"name": name, "url": urljoin(base, name)} for name in names]
 
     def archives(self, reference):
+        reference = normalize_reference(reference)
         url = urljoin(self.base_url, reference.rstrip("/") + "/")
-        response = self.session.get(url, timeout=60)
-        response.raise_for_status()
-        return [
-            {"name": anchor.get("href"), "url": urljoin(url, anchor.get("href"))}
-            for anchor in BeautifulSoup(response.text, "html.parser").select("a[href]")
-            if str(anchor.get("href", "")).lower().endswith(".zip")
-        ]
+        try:
+            response = self.session.get(url, timeout=60)
+            if response.status_code == 200:
+                items = [
+                    {"name": anchor.get("href"), "url": urljoin(url, anchor.get("href"))}
+                    for anchor in BeautifulSoup(response.text, "html.parser").select("a[href]")
+                    if str(anchor.get("href", "")).lower().endswith(".zip")
+                ]
+                response.close()
+                if items:
+                    return items
+            else:
+                response.close()
+        except requests.RequestException:
+            pass
+
+        # A listagem de diretório pode retornar 5xx mesmo quando os ZIPs diretos
+        # continuam disponíveis. Nesse caso, usa os nomes oficiais previsíveis.
+        if self._probe_reference(reference):
+            return self._synthetic_archives(reference)
+        raise RFBUnavailableError(
+            f"A competência {reference} não está acessível no repositório oficial "
+            "da Receita Federal neste momento."
+        )
 
     def download(self, item, reference, job=None):
         folder = self.download_dir / reference
@@ -89,22 +232,36 @@ class RFBCollector:
             return target
 
         temp = target.with_suffix(target.suffix + ".part")
-        with self.session.get(item["url"], stream=True, timeout=self.timeout) as response:
-            response.raise_for_status()
-            total = 0
-            with temp.open("wb") as output:
-                for chunk in response.iter_content(1024 * 1024):
-                    if not chunk:
-                        continue
-                    output.write(chunk)
-                    total += len(chunk)
-                    if job and total % (25 * 1024 * 1024) < 1024 * 1024:
-                        job.progress_message = (
-                            f"Baixando {item['name']}: {total / 1024 / 1024:.1f} MB"
-                        )
-                        db.session.commit()
-        temp.replace(target)
-        return target
+        try:
+            with self._request(
+                item["url"], stream=True, timeout=self.timeout
+            ) as response:
+                total = 0
+                with temp.open("wb") as output:
+                    for chunk in response.iter_content(1024 * 1024):
+                        if not chunk:
+                            continue
+                        output.write(chunk)
+                        total += len(chunk)
+                        if job and total % (25 * 1024 * 1024) < 1024 * 1024:
+                            job.progress_message = (
+                                f"Baixando {item['name']}: {total / 1024 / 1024:.1f} MB"
+                            )
+                            db.session.commit()
+            if total == 0:
+                raise RuntimeError(f"A Receita retornou o arquivo vazio: {item['name']}.")
+            with zipfile.ZipFile(temp) as archive:
+                bad_member = archive.testzip()
+                if bad_member:
+                    raise RuntimeError(
+                        f"Arquivo corrompido {item['name']}; falha em {bad_member}."
+                    )
+            temp.replace(target)
+            return target
+        except Exception:
+            if temp.exists():
+                temp.unlink()
+            raise
 
     def rows(self, path):
         with zipfile.ZipFile(path) as archive:
@@ -226,7 +383,7 @@ class RFBCollector:
         cnae_prefixes=None,
         include_simples=False,
     ):
-        reference = reference or self.latest_reference()
+        reference = normalize_reference(reference) or self.latest_reference()
         items = self.archives(reference)
         source_url = self.base_url + reference + "/"
         sync = RFBSync(

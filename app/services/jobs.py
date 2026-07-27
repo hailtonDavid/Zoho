@@ -4,15 +4,20 @@ from flask import current_app
 from ..extensions import db
 from ..models import (
     Company, EmailContact, CollectionJob, TransactionalFeature,
-    PublicDocumentEvidence, ProviderEvidence,
+    PublicDocumentEvidence, ProviderEvidence, TechnologyEvidence,
 )
 from ..collectors.search import BraveSearch
 from ..collectors.website import WebsiteCrawler
-from ..collectors.rfb import RFBCollector, enrich_company_from_local_rfb
+from ..collectors.rfb import (
+    RFBCollector, enrich_company_from_local_rfb,
+    RFBUnavailableError, RFBReferenceError,
+)
 from ..collectors.dns_intelligence import DNSIntelligenceCollector
 from .cnpj import normalize_cnpj, validate_cnpj
 from .email_tools import inspect_email, normalize_domain
 from .intelligence import recompute_company_intelligence
+from .connector_orchestration import execute_connector
+from .tranco_service import sync_tranco
 
 EXECUTOR = ThreadPoolExecutor(max_workers=3)
 
@@ -43,6 +48,22 @@ def _store_public_intelligence(company, result):
         ProviderEvidence.company_id == company.id,
         ProviderEvidence.evidence_type == "DOCUMENTACAO_PUBLICA",
     ).delete(synchronize_session=False)
+
+    TechnologyEvidence.query.filter_by(
+        company_id=company.id, source_code="WEBSITE"
+    ).delete(synchronize_session=False)
+
+    for technology in result.get("technologies", []):
+        db.session.add(TechnologyEvidence(
+            company=company,
+            technology=technology,
+            category="Detecção própria em HTML/scripts",
+            evidence_type="PUBLIC_WEB_SIGNATURE",
+            evidence_value=technology,
+            source_code="WEBSITE",
+            source_url=result.get("start_url"),
+            confidence=75,
+        ))
 
     for feature in result.get("features", []):
         db.session.add(TransactionalFeature(
@@ -228,8 +249,19 @@ def _website_worker(app, job_id):
                 params["provider_evidence"] = dns_result["evidence"]
                 job.parameters = params
 
+            for source_code in params.get("external_sources", []) or []:
+                job.progress_message = f"Consultando fonte externa {source_code}."
+                db.session.commit()
+                execute_connector(company, source_code)
+
             db.session.flush()
-            db.session.expire(company, ["dns_records", "provider_evidence", "transactional_features", "public_documents"])
+            db.session.expire(
+                company,
+                [
+                    "dns_records", "provider_evidence", "transactional_features",
+                    "public_documents", "technology_evidence", "domain_metrics",
+                ],
+            )
             recompute_company_intelligence(company)
             db.session.commit()
 
@@ -276,8 +308,21 @@ def _rfb_worker(app, job_id):
             from ..models import RFBSync
             job = db.session.get(CollectionJob, job_id)
             job.status = "FAILED"
+            params = dict(job.parameters or {})
+            if isinstance(exc, RFBUnavailableError):
+                params["failure_kind"] = "RFB_UNAVAILABLE"
+                job.progress_message = str(exc)
+            elif isinstance(exc, RFBReferenceError):
+                params["failure_kind"] = "INVALID_REFERENCE"
+                job.progress_message = str(exc)
+            else:
+                params["failure_kind"] = "RFB_PROCESSING_ERROR"
+                job.progress_message = (
+                    "A sincronização não foi concluída. "
+                    f"Detalhe técnico: {exc}"
+                )
+            job.parameters = params
             job.errors = [str(exc)]
-            job.progress_message = str(exc)
             running_sync = RFBSync.query.filter_by(status="RUNNING").order_by(RFBSync.started_at.desc()).first()
             if running_sync:
                 running_sync.status = "FAILED"
@@ -295,6 +340,10 @@ def _local_rfb_enrich_worker(app, job_id, company_id):
         db.session.commit()
         try:
             matched = enrich_company_from_local_rfb(company)
+            db.session.expire(
+                company,
+                ["provider_evidence", "technology_evidence", "domain_metrics"],
+            )
             recompute_company_intelligence(company)
             params = dict(job.parameters or {})
             params["result_company_id"] = company.id
@@ -316,7 +365,7 @@ def _local_rfb_enrich_worker(app, job_id, company_id):
 
 def start_website_job(
     company_name, cnpj=None, website=None, max_pages=15,
-    analyze_dns=True, enrich_rfb=True,
+    analyze_dns=True, enrich_rfb=True, external_sources=None,
 ):
     app = current_app._get_current_object()
     job = CollectionJob(
@@ -328,6 +377,7 @@ def start_website_job(
             "max_pages": max_pages,
             "analyze_dns": analyze_dns,
             "enrich_rfb": enrich_rfb,
+            "external_sources": external_sources or [],
         },
         progress_message="Aguardando execução.",
     )
@@ -369,4 +419,130 @@ def start_local_rfb_enrichment(company):
     db.session.add(job)
     db.session.commit()
     EXECUTOR.submit(_local_rfb_enrich_worker, app, job.id, company.id)
+    return job
+
+
+def _external_connector_worker(app, job_id, company_id, source_codes):
+    with app.app_context():
+        job = db.session.get(CollectionJob, job_id)
+        company = db.session.get(Company, company_id)
+        job.status = "RUNNING"
+        job.started_at = datetime.utcnow()
+        db.session.commit()
+        completed = []
+        failures = []
+        try:
+            for code in source_codes:
+                job.progress_message = f"Consultando {code} para {company.domain}."
+                db.session.commit()
+                try:
+                    execute_connector(company, code)
+                    completed.append(code)
+                except Exception as exc:
+                    failures.append(f"{code}: {exc}")
+            db.session.expire(
+                company,
+                ["provider_evidence", "technology_evidence", "domain_metrics"],
+            )
+            recompute_company_intelligence(company)
+            params = dict(job.parameters or {})
+            params["result_company_id"] = company.id
+            params["completed_sources"] = completed
+            params["failed_sources"] = failures
+            job.parameters = params
+            job.companies_updated = 1
+            job.status = "SUCCESS" if completed else "FAILED"
+            job.progress_message = (
+                f"Fontes concluídas: {', '.join(completed) or 'nenhuma'}."
+                + (f" Falhas: {'; '.join(failures)}" if failures else "")
+            )
+            if failures and not completed:
+                job.errors = failures
+        except Exception as exc:
+            job.status = "FAILED"
+            job.errors = [str(exc)]
+            job.progress_message = str(exc)
+        finally:
+            job.finished_at = datetime.utcnow()
+            db.session.commit()
+
+
+def _tranco_worker(app, job_id):
+    with app.app_context():
+        job = db.session.get(CollectionJob, job_id)
+        job.status = "RUNNING"
+        job.started_at = datetime.utcnow()
+        db.session.commit()
+        try:
+            params = job.parameters or {}
+            result = sync_tranco(
+                job,
+                scan_limit=int(params.get("scan_limit") or 1_000_000),
+                import_br=bool(params.get("import_br")),
+                import_limit=int(params.get("import_limit") or 1000),
+            )
+            from ..models import DomainMetric
+            ranked_companies = (
+                Company.query.join(DomainMetric)
+                .filter(
+                    DomainMetric.metric_code == "TRANCO_RANK",
+                    DomainMetric.source_code == "TRANCO",
+                    DomainMetric.reference_date == result["list_id"],
+                )
+                .distinct().all()
+            )
+            for index, company in enumerate(ranked_companies, start=1):
+                db.session.expire(company, ["domain_metrics"])
+                recompute_company_intelligence(company)
+                if index % 200 == 0:
+                    job.progress_message = (
+                        f"Recalculando inteligência com Tranco: "
+                        f"{index}/{len(ranked_companies)} empresas."
+                    )
+                    db.session.commit()
+            job.status = "SUCCESS"
+        except Exception as exc:
+            job.status = "FAILED"
+            job.errors = [str(exc)]
+            job.progress_message = str(exc)
+        finally:
+            job.finished_at = datetime.utcnow()
+            db.session.commit()
+
+
+def start_external_connector_job(company, source_codes):
+    app = current_app._get_current_object()
+    values = [
+        code.strip().upper()
+        for code in (source_codes or [])
+        if code and code.strip()
+    ]
+    job = CollectionJob(
+        job_type="EXTERNAL_CONNECTOR_ENRICHMENT",
+        parameters={
+            "result_company_id": company.id,
+            "source_codes": values,
+        },
+        progress_message="Aguardando enriquecimento por fontes externas.",
+    )
+    db.session.add(job)
+    db.session.commit()
+    EXECUTOR.submit(_external_connector_worker, app, job.id, company.id, values)
+    return job
+
+
+def start_tranco_job(scan_limit=1_000_000, import_br=False, import_limit=1000):
+    app = current_app._get_current_object()
+    job = CollectionJob(
+        job_type="TRANCO_SYNC",
+        parameters={
+            "scan_limit": int(scan_limit),
+            "import_br": bool(import_br),
+            "import_limit": int(import_limit),
+        },
+        progress_message="Aguardando download da lista Tranco.",
+    )
+    db.session.add(job)
+    db.session.commit()
+    EXECUTOR.submit(_tranco_worker, app, job.id)
     return job

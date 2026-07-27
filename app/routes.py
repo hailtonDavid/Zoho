@@ -5,6 +5,7 @@ from flask import (
     Blueprint, current_app, flash, jsonify, redirect, render_template,
     request, send_file, url_for,
 )
+from werkzeug.utils import secure_filename
 from openpyxl import Workbook
 from sqlalchemy import func
 
@@ -12,10 +13,15 @@ from .extensions import db
 from .models import (
     Company, CompanyProfile, EmailContact, CollectionJob, RFBSync,
     RFBCompanyIndex, ProviderEvidence, TransactionalFeature, DNSRecord,
+    DataSource, TechnologyEvidence, DomainMetric, ConnectorRun,
 )
 from .services.jobs import (
     start_website_job, start_rfb_job, start_local_rfb_enrichment,
+    start_external_connector_job, start_tranco_job,
 )
+from .services.connector_orchestration import import_external_csv
+from .services.source_catalog import seed_source_catalog
+from .collectors.rfb import normalize_reference, RFBReferenceError
 
 web_bp = Blueprint("web", __name__)
 api_bp = Blueprint("api", __name__)
@@ -106,6 +112,24 @@ def intelligence_data():
         "feature_rows": feature_counts,
         "opportunities": [item[1] for item in opportunities[:15]],
         "total_volume": total_volume,
+        "technology_rows": (
+            db.session.query(
+                TechnologyEvidence.technology,
+                func.count(func.distinct(TechnologyEvidence.company_id))
+            )
+            .group_by(TechnologyEvidence.technology)
+            .order_by(func.count(func.distinct(TechnologyEvidence.company_id)).desc())
+            .limit(20).all()
+        ),
+        "metric_coverage": (
+            db.session.query(
+                DomainMetric.metric_code,
+                func.count(func.distinct(DomainMetric.company_id))
+            )
+            .group_by(DomainMetric.metric_code)
+            .order_by(func.count(func.distinct(DomainMetric.company_id)).desc())
+            .all()
+        ),
     }
 
 @web_bp.get("/")
@@ -146,6 +170,7 @@ def collect():
             max_pages = _safe_int(request.form.get("max_pages"), 15, 3, 30)
             analyze_dns = request.form.get("analyze_dns") == "on"
             enrich_rfb = request.form.get("enrich_rfb") == "on"
+            external_sources = request.form.getlist("external_sources")
 
             if not name and not cnpj and not website:
                 flash("Informe o nome, o CNPJ ou o site da empresa.", "danger")
@@ -158,12 +183,18 @@ def collect():
                 job = start_website_job(
                     name, cnpj, website, max_pages,
                     analyze_dns=analyze_dns, enrich_rfb=enrich_rfb,
+                    external_sources=external_sources,
                 )
                 return redirect(url_for("web.job", job_id=job.id))
 
         if action == "rfb":
+            try:
+                reference = normalize_reference(request.form.get("reference", ""))
+            except RFBReferenceError as exc:
+                flash(str(exc), "danger")
+                return redirect(url_for("web.collect"))
             job = start_rfb_job(
-                request.form.get("reference", "").strip(),
+                reference,
                 _safe_int(request.form.get("limit"), 100, 1, 50000),
                 request.form.get("uf", "").strip().upper(),
                 request.form.get("cnae_prefixes", ""),
@@ -177,6 +208,9 @@ def collect():
         brave_configured=bool(current_app.config["BRAVE_SEARCH_API_KEY"]),
         recent_companies=recent_companies,
         rfb_index_count=RFBCompanyIndex.query.count(),
+        optional_sources=DataSource.query.filter(
+            DataSource.code.in_(["BUILTWITH", "WAPPALYZER", "STORELEADS", "SIMILARWEB", "DNSLYTICS"])
+        ).order_by(DataSource.name).all(),
         prefill={
             "company_name": request.args.get("company_name", ""),
             "cnpj": request.args.get("cnpj", ""),
@@ -188,8 +222,13 @@ def collect():
 @web_bp.route("/receita", methods=["GET", "POST"])
 def receita():
     if request.method == "POST":
+        try:
+            reference = normalize_reference(request.form.get("reference", ""))
+        except RFBReferenceError as exc:
+            flash(str(exc), "danger")
+            return redirect(url_for("web.receita"))
         job = start_rfb_job(
-            request.form.get("reference", "").strip(),
+            reference,
             _safe_int(request.form.get("limit"), 1000, 1, 50000),
             request.form.get("uf", "").strip().upper(),
             request.form.get("cnae_prefixes", ""),
@@ -210,6 +249,75 @@ def receita():
         company_confirmed=CompanyProfile.query.filter_by(rfb_match_status="CONFIRMADO").count(),
         by_reference=by_reference,
     )
+
+
+@web_bp.route("/sources", methods=["GET", "POST"])
+def sources():
+    if request.method == "POST":
+        action = request.form.get("action")
+
+        if action == "refresh":
+            seed_source_catalog()
+            flash("Catálogo de fontes atualizado.", "success")
+            return redirect(url_for("web.sources"))
+
+        if action == "tranco":
+            job = start_tranco_job(
+                scan_limit=_safe_int(
+                    request.form.get("scan_limit"), 1_000_000, 1_000, 1_000_000
+                ),
+                import_br=request.form.get("import_br") == "on",
+                import_limit=_safe_int(
+                    request.form.get("import_limit"), 500, 1, 10000
+                ),
+            )
+            return redirect(url_for("web.job", job_id=job.id))
+
+        if action == "import":
+            uploaded = request.files.get("file")
+            if not uploaded or not uploaded.filename:
+                flash("Selecione um arquivo CSV.", "danger")
+                return redirect(url_for("web.sources"))
+            filename = secure_filename(uploaded.filename)
+            if not filename.lower().endswith(".csv"):
+                flash("Nesta versão, a importação externa aceita CSV.", "danger")
+                return redirect(url_for("web.sources"))
+            import_dir = Path(current_app.config["INSTANCE_DIR"]) / "imports"
+            import_dir.mkdir(parents=True, exist_ok=True)
+            file_path = import_dir / filename
+            uploaded.save(file_path)
+            try:
+                result = import_external_csv(file_path)
+                flash(
+                    f"Importação concluída: {result['companies_created']} empresa(s) criada(s), "
+                    f"{result['companies_updated']} atualizada(s) e "
+                    f"{result['evidences_created']} evidência(s).",
+                    "success",
+                )
+            except Exception as exc:
+                flash(f"Falha na importação: {exc}", "danger")
+            return redirect(url_for("web.sources"))
+
+    seed_source_catalog()
+    all_sources = DataSource.query.order_by(
+        DataSource.category, DataSource.name
+    ).all()
+    return render_template(
+        "sources.html",
+        operational_sources=[
+            item for item in all_sources
+            if item.last_status != "NÃO_IMPLEMENTADO"
+        ],
+        planned_sources=[
+            item for item in all_sources
+            if item.last_status == "NÃO_IMPLEMENTADO"
+        ],
+        recent_runs=ConnectorRun.query.order_by(ConnectorRun.started_at.desc()).limit(30).all(),
+        tranco_count=DomainMetric.query.filter_by(
+            metric_code="TRANCO_RANK", source_code="TRANCO"
+        ).count(),
+    )
+
 
 @web_bp.get("/jobs")
 def jobs():
@@ -293,6 +401,9 @@ def company_detail(company_id):
         company=company,
         company_jobs=company_jobs,
         ranked_providers=ranked_providers,
+        optional_sources=DataSource.query.filter(
+            DataSource.code.in_(["BUILTWITH", "WAPPALYZER", "STORELEADS", "SIMILARWEB", "DNSLYTICS"])
+        ).order_by(DataSource.name).all(),
     )
 
 @web_bp.post("/companies/<company_id>/collect-again")
@@ -305,6 +416,17 @@ def collect_again(company_id):
         analyze_dns=True, enrich_rfb=True,
     )
     return redirect(url_for("web.job", job_id=job.id))
+
+@web_bp.post("/companies/<company_id>/external-enrichment")
+def external_enrichment(company_id):
+    company = db.get_or_404(Company, company_id)
+    source_codes = request.form.getlist("source_codes")
+    if not source_codes:
+        flash("Selecione ao menos uma fonte externa.", "warning")
+        return redirect(url_for("web.company_detail", company_id=company.id))
+    job = start_external_connector_job(company, source_codes)
+    return redirect(url_for("web.job", job_id=job.id))
+
 
 @web_bp.post("/companies/<company_id>/enrich-rfb")
 def enrich_rfb(company_id):
@@ -341,13 +463,28 @@ EXPORT_HEADERS = [
     "confianca_provedor", "spf", "dkim", "dmarc", "politica_dmarc",
     "maturidade_transacional", "score_maturidade_transacional",
     "volume_mensal_min", "volume_mensal_max", "confianca_volume",
-    "funcionalidades_transacionais", "ultima_coleta",
+    "funcionalidades_transacionais", "tecnologias_detectadas",
+    "fontes_tecnologicas", "tranco_rank", "visitas_mensais_estimadas",
+    "pageviews_mensais_estimadas", "funcionarios_estimados", "ultima_coleta",
 ]
 
 def export_rows():
     for company in Company.query.order_by(Company.corporate_name).all():
         profile = company.profile
         features = "; ".join(sorted({item.label for item in company.transactional_features}))
+        technologies = "; ".join(sorted({
+            item.technology for item in company.technology_evidence
+        } | set(company.technologies or [])))
+        technology_sources = "; ".join(sorted({
+            item.source_code for item in company.technology_evidence
+        }))
+        metric_values = {}
+        for metric in sorted(
+            company.domain_metrics,
+            key=lambda item: item.collected_at or company.created_at,
+            reverse=True,
+        ):
+            metric_values.setdefault(metric.metric_code, metric.numeric_value)
         emails = company.active_emails or [None]
         for email in emails:
             yield [
@@ -377,6 +514,12 @@ def export_rows():
                 profile.estimated_volume_max if profile else None,
                 profile.volume_confidence if profile else None,
                 features,
+                technologies,
+                technology_sources,
+                metric_values.get("TRANCO_RANK"),
+                metric_values.get("MONTHLY_VISITS"),
+                metric_values.get("MONTHLY_PAGEVIEWS"),
+                metric_values.get("EMPLOYEE_COUNT"),
                 company.last_collected_at.isoformat() if company.last_collected_at else None,
             ]
 
@@ -428,6 +571,24 @@ def api_job(job_id):
         "result_company_id": item.result_company_id,
         "parameters": item.parameters,
     })
+
+@api_bp.get("/sources")
+def api_sources():
+    return jsonify({
+        "items": [
+            {
+                "code": item.code,
+                "name": item.name,
+                "category": item.category,
+                "access_mode": item.access_mode,
+                "commercial": item.commercial,
+                "status": item.last_status,
+                "last_run_at": item.last_run_at.isoformat() if item.last_run_at else None,
+            }
+            for item in DataSource.query.order_by(DataSource.name).all()
+        ]
+    })
+
 
 @api_bp.get("/companies/<company_id>/intelligence")
 def api_company_intelligence(company_id):
